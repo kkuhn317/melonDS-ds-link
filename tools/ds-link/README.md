@@ -42,7 +42,8 @@ bash tools/ds-link/run.sh ./build/melonDS --adapter wlan1 --client-mac 00:11:22:
 Replace the example interface and MAC address. Open your own ROM in the
 emulator, create a multiplayer lobby, then join from the physical DS. The
 radio is restored when the emulator closes. The relay prints connection,
-packet counts and timing diagnostics. The fast reply toggle in melonDS is
+packet counts, timing diagnostics, and the previous 36 multiplayer events.
+The fast reply toggle in melonDS is
 Ctrl+Shift+J once gameplay has started.
 
 ## Optional optimized Realtek driver
@@ -50,7 +51,9 @@ Ctrl+Shift+J once gameplay has started.
 The original host setup used a patched Linux RTL8822BU driver on openSUSE
 kernel `7.3.5-2-default`. The corresponding driver source is under
 `rtw88-ds-rate/rtw88`. It must be built against the matching kernel
-development packages and has firmware/driver ABI requirements.
+development packages and has firmware/driver ABI requirements. The Linux
+driver source retains its per-file SPDX license notices. The corresponding
+license texts are included in [LICENSES](rtw88-ds-rate/LICENSES).
 
 ```sh
 bash tools/ds-link/rtw88-ds-rate/build-driver

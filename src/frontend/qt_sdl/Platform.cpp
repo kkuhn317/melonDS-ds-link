@@ -482,6 +482,10 @@ void MP_Begin(void* userdata)
 void MP_End(void* userdata)
 {
     int inst = ((EmuInstance*)userdata)->getInstanceID();
+#ifdef __linux__
+    if (auto& bridge = GetDSRadioBridge(inst); bridge.Active())
+        bridge.MarkEnd();
+#endif
     MPInterface::Get().End(inst);
 }
 

@@ -60,6 +60,16 @@ public:
 
     bool Active() const { return Socket >= 0; }
 
+    void MarkEnd()
+    {
+        if (!Active())
+            return;
+        std::array<u8, Header> packet {};
+        packet[0] = 7;
+        std::memcpy(packet.data() + 1, &Sequence, sizeof(Sequence));
+        send(Socket, packet.data(), packet.size(), MSG_DONTWAIT);
+    }
+
     int Transmit(u8 kind, const u8* data, int length, u64 timestamp)
     {
         if (length < 36 || length > MaxFrame)

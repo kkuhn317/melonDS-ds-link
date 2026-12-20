@@ -12,6 +12,7 @@ RADIO_ADDRESS = ("127.0.0.1", 31987)
 EMULATOR_ADDRESS = ("127.0.0.1", 31988)
 MESSAGE = struct.Struct("<BI")
 SEND_PACKET, SEND_POLL, SEND_ACK, RECV_MANAGEMENT, RECV_REPLY, SEND_TIMED_POLL = range(1, 7)
+MP_END = 7
 POLL_MAC = bytes.fromhex("0309bf000000")
 ACK_MAC = bytes.fromhex("0309bf000003")
 MINIGAMES_GAME_ID = "51014000"
@@ -176,6 +177,9 @@ class LiveRadio:
 
     def read_emulator(self):
         message = self.socket.recv(2048)
+        if len(message) == MESSAGE.size:
+            kind, sequence = MESSAGE.unpack(message)
+            return (kind, sequence, b"") if kind == MP_END else None
         if len(message) < MESSAGE.size + 40:
             return None
         kind, sequence = MESSAGE.unpack_from(message)
@@ -223,6 +227,12 @@ class LiveRadio:
         )
         pending = None
         radio_error = None
+        trace = deque(maxlen=36)
+        trace_start = time.monotonic()
+
+        def record(event, sequence, detail):
+            trace.append((int((time.monotonic() - trace_start) * 1000), event, sequence, detail))
+
         print("Live radio listening. Join the hosted group from the DS.", flush=True)
         try:
             while True:
@@ -238,6 +248,9 @@ class LiveRadio:
                         if not message:
                             continue
                         kind, sequence, data = message
+                        if kind == MP_END:
+                            record("emulator MP_End", sequence, 0)
+                            continue
                         if kind == SEND_PACKET:
                             live = lobby_beacon(data[12:], self.host_mac)
                             if live:
@@ -293,6 +306,7 @@ class LiveRadio:
                             else:
                                 pending = None
                             radio.send(radiotap + frame)
+                            record("poll queued", sequence, len(frame))
                             polls += 1
                             if polls == 1:
                                 print("First live melonDS poll sent to the DSi.", flush=True)
@@ -313,6 +327,7 @@ class LiveRadio:
                                 remote_poll = None
                             if len(frame) >= 28 and frame[26] & 2:
                                 missed_acks += 1
+                            record("emulator ACK mask", sequence, frame[26] if len(frame) >= 28 else 0)
                         continue
 
                     packet = radio.recv(8192)
@@ -324,10 +339,12 @@ class LiveRadio:
                         continue
                     if pending is not None and self.is_reply(packet):
                         sequence, started_ns, ack_frame = pending
+                        record("DS reply", sequence, len(frame))
                         if ack_frame is not None:
                             radio.send(radiotap + ack_frame)
                             local_ack_sequences.append(sequence)
                             local_acks += 1
+                            record("local ACK queued", sequence, 0)
                         elapsed_ms = (time.perf_counter_ns() - started_ns) / 1_000_000
                         bucket = next((i for i, limit in enumerate(latency_limits) if elapsed_ms <= limit),
                                       len(latency_limits))
@@ -340,6 +357,8 @@ class LiveRadio:
                         if replies in (1, 8, 32) or replies % 128 == 0:
                             print(f"Forwarded {replies} DSi replies to melonDS.", flush=True)
                     else:
+                        if (frame[0] & 0xfc) in (0xa0, 0xc0):
+                            record("DS leave", 0, int.from_bytes(frame[24:26], "little"))
                         join.from_dsi(ds_frame)
         except KeyboardInterrupt:
             print("Stopped the live radio test.", flush=True)
@@ -364,5 +383,9 @@ class LiveRadio:
             labels = [f"up to {limit} ms" for limit in latency_limits] + ["over 15 ms"]
             print("Poll to Android acknowledgment counts by latency bucket: " +
                   ", ".join(f"{label}: {total}" for label, total in zip(labels, client_round_trips)), flush=True)
+        if trace:
+            print("Recent multiplayer events (ms since relay started):", flush=True)
+            for elapsed, event, sequence, detail in trace:
+                print(f"{elapsed:6d} {event}: seq={sequence} detail={detail}", flush=True)
         if radio_error is not None:
             raise SystemExit("The USB Wi-Fi radio went offline during the match.") from radio_error

@@ -9,6 +9,7 @@
 | Physical DS joins emulator | Mario vs. Luigi and Minigames tested | Mario vs. Luigi tested, disconnects under investigation |
 | Emulator joins physical DS | In development | In development |
 | Timing | 15 ms join, 4 ms bootstrap, manual 8 ms gameplay | 15 ms join, 4 ms bootstrap, adaptive gameplay timing |
+| Disconnect diagnostics | Recent poll, reply, ACK, and multiplayer end events | Recent radio, USB, and multiplayer end events |
 
 Use the same upstream stable release as the common starting point where
 possible. Keep the platform-specific frontends compatible with their upstream
