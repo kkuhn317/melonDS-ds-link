@@ -40,6 +40,7 @@
 #include "Net.h"
 #include "MPInterface.h"
 #include "SPI_Firmware.h"
+#include "DSRadioBridge.h"
 
 #ifdef __WIN32__
 #include <io.h>
@@ -487,18 +488,30 @@ void MP_End(void* userdata)
 int MP_SendPacket(u8* data, int len, u64 timestamp, void* userdata)
 {
     int inst = ((EmuInstance*)userdata)->getInstanceID();
+#ifdef __linux__
+    if (auto& bridge = GetDSRadioBridge(inst); bridge.Active())
+        return bridge.Transmit(1, data, len, timestamp);
+#endif
     return MPInterface::Get().SendPacket(inst, data, len, timestamp);
 }
 
 int MP_RecvPacket(u8* data, u64* timestamp, void* userdata)
 {
     int inst = ((EmuInstance*)userdata)->getInstanceID();
+#ifdef __linux__
+    if (auto& bridge = GetDSRadioBridge(inst); bridge.Active())
+        return bridge.Receive(data, timestamp);
+#endif
     return MPInterface::Get().RecvPacket(inst, data, timestamp);
 }
 
 int MP_SendCmd(u8* data, int len, u64 timestamp, void* userdata)
 {
     int inst = ((EmuInstance*)userdata)->getInstanceID();
+#ifdef __linux__
+    if (auto& bridge = GetDSRadioBridge(inst); bridge.Active())
+        return bridge.Transmit(2, data, len, timestamp);
+#endif
     return MPInterface::Get().SendCmd(inst, data, len, timestamp);
 }
 
@@ -511,6 +524,10 @@ int MP_SendReply(u8* data, int len, u64 timestamp, u16 aid, void* userdata)
 int MP_SendAck(u8* data, int len, u64 timestamp, void* userdata)
 {
     int inst = ((EmuInstance*)userdata)->getInstanceID();
+#ifdef __linux__
+    if (auto& bridge = GetDSRadioBridge(inst); bridge.Active())
+        return bridge.Transmit(3, data, len, timestamp);
+#endif
     return MPInterface::Get().SendAck(inst, data, len, timestamp);
 }
 
@@ -523,6 +540,10 @@ int MP_RecvHostPacket(u8* data, u64* timestamp, void* userdata)
 u16 MP_RecvReplies(u8* data, u64 timestamp, u16 aidmask, void* userdata)
 {
     int inst = ((EmuInstance*)userdata)->getInstanceID();
+#ifdef __linux__
+    if (auto& bridge = GetDSRadioBridge(inst); bridge.Active())
+        return bridge.ReceiveReply(data, aidmask);
+#endif
     return MPInterface::Get().RecvReplies(inst, data, timestamp, aidmask);
 }
 

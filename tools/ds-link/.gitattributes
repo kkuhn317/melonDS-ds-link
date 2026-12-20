@@ -1,0 +1,5 @@
+*.sh text eol=lf
+run-optimized text eol=lf
+build-driver text eol=lf
+prepare-mok text eol=lf
+*.py text eol=lf

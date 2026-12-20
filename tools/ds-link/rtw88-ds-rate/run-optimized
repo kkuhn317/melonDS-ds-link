@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Temporarily activate the tested Realtek-specific driver.
+set -euo pipefail
+here="$(cd -- "$(dirname -- "$0")" && pwd)"
+if [[ $EUID -ne 0 || $# -ne 3 ]]; then
+    echo "Usage: sudo $0 INTERFACE CONSOLE_MAC EMULATOR_PID"
+    exit 2
+fi
+device=$1
+client=$2
+pid=$3
+[[ $client =~ ^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$ ]] || exit 2
+[[ $pid =~ ^[1-9][0-9]*$ ]] || exit 2
+[[ -d /sys/class/net/$device/phy80211 ]] || exit 2
+driver="$(basename "$(readlink -f "/sys/class/net/$device/device/driver")")"
+[[ $driver == rtw88_8822bu ]] || { echo "Requires an RTL8822BU adapter."; exit 1; }
+[[ $(uname -r) == 7.3.5-2-default ]] || { echo "The optimized driver requires kernel 7.3.5-2-default."; exit 1; }
+for net in /sys/class/net/*; do
+    [[ -e $net/device/driver ]] || continue
+    name="$(basename "$(readlink -f "$net/device/driver")")"
+    if [[ $name == rtw88* ]]; then
+        [[ $name == rtw88_8822bu && -z $(ip -o addr show dev "${net##*/}") ]] ||
+            { echo "All rtw88 interfaces must be idle RTL8822BU devices for the module swap."; exit 1; }
+    fi
+done
+signed=/var/lib/ds-link-mok/rtw88_core.ko
+[[ $(modinfo -F vermagic "$signed") == "$(modinfo -F vermagic rtw88_core)" ]] ||
+    { echo "Build and sign the matching optimized driver first."; exit 1; }
+exec 9>/run/lock/ds-link-rtw88.lock
+flock -n 9 || { echo "Another radio driver session is active."; exit 1; }
+modules=(rtw88_8822bu rtw88_usb rtw88_8822b rtw88_core)
+unload() {
+    for module in "${modules[@]}"; do
+        [[ ! -d /sys/module/$module ]] || rmmod "$module" || return 1
+    done
+}
+restore() {
+    status=$?
+    trap - EXIT
+    if unload && modprobe rtw88_8822bu; then
+        echo "Restored stock Realtek driver."
+    else
+        echo "Driver restoration failed. Reboot to restore the stock driver." >&2
+        status=1
+    fi
+    exit "$status"
+}
+IFS=: read -r -a octets <<< "$client"
+bytes=()
+for octet in "${octets[@]}"; do
+    bytes+=("$((16#$octet))")
+done
+mac_parameter="$(IFS=,; echo "${bytes[*]}")"
+trap restore EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+unload
+insmod "$signed" ds_priority_ack=1 ds_native_join=1 "ds_client_mac=$mac_parameter"
+modprobe rtw88_8822bu
+for ((attempt=0; attempt<30; attempt++)); do
+    [[ ! -d /sys/class/net/$device ]] || break
+    sleep 0.2
+done
+python3 "$here/../radio.py" --adapter "$device" --client-mac "$client" --emulator-pid "$pid"

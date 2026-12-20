@@ -1,0 +1,30 @@
+#!/bin/sh
+set -eu
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+release=$(uname -r)
+if [ "$release" != 7.3.5-2-default ]; then
+    printf 'Expected kernel 7.3.5-2-default, found %s.
+' "$release" >&2
+    exit 1
+fi
+
+kernel_dir=/lib/modules/$release/build
+if [ ! -s "$kernel_dir/Module.symvers" ]; then
+    printf 'Missing %s/Module.symvers. Install the matching kernel development RPMs.
+' "$kernel_dir" >&2
+    exit 1
+fi
+
+make -C "$kernel_dir" M="$here/rtw88" modules
+for name in rtw88_core rtw88_usb; do
+    module=$here/rtw88/$name.ko
+    vermagic=$(/sbin/modinfo -F vermagic "$module")
+    stock_vermagic=$(/sbin/modinfo -F vermagic "$name")
+    if [ "$vermagic" != "$stock_vermagic" ]; then
+        printf 'Module ABI mismatch for %s: built %s, stock %s.\n' "$name" "$vermagic" "$stock_vermagic" >&2
+        exit 1
+    fi
+    printf 'Built %s (%s)\n' "$module" "$vermagic"
+    sha256sum "$module"
+done

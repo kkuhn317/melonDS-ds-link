@@ -68,6 +68,7 @@
 #include "PowerManagement/PowerManagementDialog.h"
 
 #include "Platform.h"
+#include "DSRadioBridge.h"
 #include "Config.h"
 #include "version.h"
 #include "Savestate.h"
@@ -450,6 +451,23 @@ MainWindow::MainWindow(int id, EmuInstance* inst, QWidget* parent) :
             {
                 menu->addSeparator();
                 QMenu * submenu = menu->addMenu("Multiplayer");
+
+#ifdef __linux__
+                if (inst->getInstanceID() == 0 && id == 0 && std::getenv("MELONDS_DS_RADIO"))
+                {
+                    auto* fastRadio = submenu->addAction("Fast DS radio replies (8 ms)");
+                    fastRadio->setCheckable(true);
+                    fastRadio->setShortcut(QKeySequence(Qt::ControlModifier | Qt::ShiftModifier | Qt::Key_J));
+                    connect(fastRadio, &QAction::toggled, this, [this](bool fast)
+                    {
+                        const auto wait = fast ? Platform::DSRadioPlayTimeoutMs : Platform::DSRadioJoinTimeoutMs;
+                        Platform::DSRadioReplyTimeoutMs.store(wait, std::memory_order_relaxed);
+                        emuInstance->osdAddMessage(0, "DS radio reply wait: %u ms", wait);
+                        std::fprintf(stderr, "DS radio: reply wait set to %u ms.\n", wait);
+                    });
+                    submenu->addSeparator();
+                }
+#endif
 
                 actMPNewInstance = submenu->addAction("Launch new instance");
                 connect(actMPNewInstance, &QAction::triggered, this, &MainWindow::onMPNewInstance);

@@ -1,0 +1,53 @@
+#!/bin/sh
+set -eu
+umask 077
+
+here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+release=$(uname -r)
+sign_file=/lib/modules/$release/build/scripts/sign-file
+key_dir=/var/lib/ds-link-mok
+cert=$key_dir/ds-link.der
+key=$key_dir/ds-link.key
+name='DS Link Module Signing'
+
+if [ "$(id -u)" -ne 0 ]; then
+    printf '%s\n' 'Run this helper with sudo on the ThinkPad.' >&2
+    exit 1
+fi
+
+if [ "$release" != 7.3.5-2-default ] || [ ! -x "$sign_file" ] || { [ ! -r "$here/rtw88/rtw88_core.ko" ] || [ ! -r "$here/rtw88/rtw88_usb.ko" ]; }; then
+    printf '%s\n' 'Boot the matching kernel and finish the driver build first.' >&2
+    exit 1
+fi
+
+command -v mokutil >/dev/null
+install -d -m 0700 "$key_dir"
+tmp=$(mktemp -d "$key_dir/setup.XXXXXX")
+trap 'rm -f -- "$tmp/key" "$tmp/cert" "$tmp/rtw88_core.ko" "$tmp/rtw88_usb.ko"; rmdir -- "$tmp"' EXIT
+
+if [ ! -s "$key" ] && [ ! -s "$cert" ]; then
+    openssl req -new -x509 -newkey rsa:3072 -nodes -sha256 -days 1825 \
+        -subj "/CN=$name/" -outform DER -keyout "$tmp/key" -out "$tmp/cert" \
+        -addext 'basicConstraints=critical,CA:FALSE' \
+        -addext 'keyUsage=critical,digitalSignature' \
+        -addext 'extendedKeyUsage=1.3.6.1.4.1.2312.16.1.2' >/dev/null 2>&1 ||
+        { printf '%s\n' 'Could not create the module-signing certificate.' >&2; exit 1; }
+    mv -- "$tmp/key" "$key"
+    mv -- "$tmp/cert" "$cert"
+fi
+
+for module in rtw88_core rtw88_usb; do
+    install -m 0600 "$here/rtw88/$module.ko" "$tmp/$module.ko"
+    "$sign_file" sha256 "$key" "$cert" "$tmp/$module.ko"
+    [ "$(/sbin/modinfo -F signer "$tmp/$module.ko")" = "$name" ]
+done
+for module in rtw88_core rtw88_usb; do
+    mv -- "$tmp/$module.ko" "$key_dir/$module.ko"
+    printf 'Signed %s\n' "$key_dir/$module.ko"
+done
+if mokutil --test-key "$cert" >/dev/null 2>&1; then
+    printf '%s\n' 'The signing certificate is already enrolled.'
+else
+    mokutil --import "$cert"
+    printf '%s\n' 'Enrollment requested. Reboot and choose Enroll MOK.'
+fi
